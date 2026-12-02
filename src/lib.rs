@@ -191,7 +191,7 @@ impl Journal {
         if id == 0 {
             return None;
         }
-        self.txns.get((id - 1) as usize)
+        usize::try_from(id - 1).ok().and_then(|index| self.txns.get(index))
     }
 
     /// Look up a transaction by idempotency key.
@@ -319,11 +319,14 @@ fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
         }
         let len = u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
         let rest = bytes.len() - i;
-        if len > rest - 4 || rest - 4 - len < 4 {
-            break;
-        }
+        // A full length header outside the format bounds is corruption, not
+        // a torn tail. Check it before the incomplete-record test so a flipped
+        // length cannot silently truncate every later transaction.
         if len == 0 || len > MAX_RECORD {
             return Err(Error::Corrupt);
+        }
+        if len > rest - 4 || rest - 4 - len < 4 {
+            break;
         }
         let payload = &bytes[i + 4..i + 4 + len];
         let crc = u32::from_le_bytes(bytes[i + 4 + len..i + 8 + len].try_into().unwrap());
@@ -430,7 +433,7 @@ fn valid_token(s: &str, max: usize) -> bool {
 }
 
 fn printable(s: &str) -> bool {
-    s.bytes().all(|b| (0x20..0x7f).contains(&b) || b >= 0x80)
+    s.chars().all(|character| !character.is_control())
 }
 
 fn encode(key: &str, memo: &str, postings: &[Posting]) -> Vec<u8> {
