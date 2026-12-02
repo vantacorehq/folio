@@ -587,6 +587,7 @@ mod tests {
         assert_eq!(j.balance("missing"), 0);
         assert_eq!(j.trial(), 0);
         assert_eq!(j.len(), 1);
+        assert!(j.get(u64::MAX).is_none());
         drop(j);
         let j = Journal::open(&p).unwrap();
         assert_eq!(j.len(), 1);
@@ -794,6 +795,39 @@ mod tests {
         assert_eq!(j.len(), 400);
         assert_eq!(j.trial(), 0);
         assert_eq!(j.accounts(), accounts);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn impossible_record_length_is_corruption_not_a_torn_tail() {
+        let p = path("bad-length");
+        let mut journal = Journal::open(&p).unwrap();
+        journal.post("k", "", &xfer(1, "cash", "fees")).unwrap();
+        drop(journal);
+
+        let mut file = OpenOptions::new().append(true).open(&p).unwrap();
+        file.write_all(&((MAX_RECORD as u32) + 1).to_le_bytes()).unwrap();
+        file.sync_all().unwrap();
+        let damaged_len = std::fs::metadata(&p).unwrap().len();
+
+        assert!(matches!(Journal::open(&p), Err(Error::Corrupt)));
+        assert_eq!(std::fs::metadata(&p).unwrap().len(), damaged_len);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn unicode_control_characters_are_rejected() {
+        let p = path("unicode-control");
+        let mut journal = Journal::open(&p).unwrap();
+        assert!(matches!(
+            journal.post("k", "note\\u{0085}", &xfer(1, "cash", "fees")),
+            Err(Error::BadMemo)
+        ));
+        assert!(matches!(
+            journal.post("k", "", &xfer(1, "cash\\u{0085}", "fees")),
+            Err(Error::BadAccount)
+        ));
+        assert_eq!(journal.len(), 0);
         let _ = std::fs::remove_file(&p);
     }
 
