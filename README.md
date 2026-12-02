@@ -52,6 +52,14 @@ assert_eq!(txn.id, 1);
 | `get` / `find_by_key` | Lookup transactions |
 | `sync` | Force durable write |
 
+## Format limits
+
+- Idempotency key: 1–128 bytes of printable, non-control UTF-8
+- Memo: 0–512 bytes; Unicode control characters are rejected
+- Account name: 1–128 bytes of printable, non-control UTF-8
+- Postings per transaction: 1–1024
+- Encoded record payload: at most 1 MiB
+
 ## Rules
 
 - One process writes the file. There is no lock.
