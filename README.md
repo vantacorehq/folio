@@ -12,6 +12,7 @@ Amounts are minor units (`u64`). A transaction is written only when debits equal
 - Idempotency keys (same key + same body → original id, no write)
 - CRC-32 protected records (ISO-HDLC)
 - Torn-write recovery (trailing partial record is dropped)
+- Append errors attempt a durable rollback; if rollback cannot be confirmed, the handle is poisoned and must be reopened before further writes
 - Simple transfer helper
 - Lookup by id and by key
 - Zero dependencies
@@ -54,6 +55,7 @@ assert_eq!(txn.id, 1);
 ## Rules
 
 - One process writes the file. There is no lock.
+- Check `is_poisoned()` after an I/O failure. A poisoned handle rejects further writes with `Error::Poisoned`; reopen the journal to replay and repair the durable file.
 - Currency is not stored (caller decides the unit).
 - To reverse something, post the opposite transaction under a new key.
 - Zero amounts and unbalanced postings are rejected.
