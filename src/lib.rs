@@ -59,6 +59,7 @@ pub enum Error {
     IdempotencyConflict { id: u64 },
     Overflow,
     Corrupt,
+    Poisoned,
     Io(std::io::Error),
 }
 
@@ -82,6 +83,7 @@ impl std::fmt::Display for Error {
             }
             Error::Overflow => write!(f, "balance overflow"),
             Error::Corrupt => write!(f, "journal corrupt"),
+            Error::Poisoned => write!(f, "journal handle is poisoned; reopen it before writing"),
             Error::Io(e) => write!(f, "{e}"),
         }
     }
@@ -109,6 +111,7 @@ pub struct Journal {
     txns: Vec<Txn>,
     balances: BTreeMap<String, i128>,
     by_key: BTreeMap<String, u64>,
+    poisoned: bool,
 }
 
 impl Journal {
@@ -140,11 +143,18 @@ impl Journal {
             txns: parsed.txns,
             balances: parsed.balances,
             by_key: parsed.by_key,
+            poisoned: false,
         })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// True when an I/O failure prevented reliable rollback of the last append.
+    /// Reopen the journal from `path()` before attempting another write.
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
     }
 
     pub fn len(&self) -> usize {
@@ -234,6 +244,9 @@ impl Journal {
     /// return the original id and write nothing. The same key with a different
     /// body is [`Error::IdempotencyConflict`].
     pub fn post(&mut self, key: &str, memo: &str, postings: &[Posting]) -> Result<u64, Error> {
+        if self.poisoned {
+            return Err(Error::Poisoned);
+        }
         check_key(key)?;
         check_memo(memo)?;
         check_postings(postings)?;
@@ -259,8 +272,16 @@ impl Journal {
             .write_all(&rec)
             .and_then(|_| self.file.sync_data())
         {
-            let _ = self.file.set_len(end_before);
-            let _ = self.file.seek(SeekFrom::Start(end_before));
+            // A failed write/sync may leave a partial or uncertain record.
+            // Roll back and durably sync the truncation before allowing reuse.
+            let rollback = self
+                .file
+                .set_len(end_before)
+                .and_then(|_| self.file.sync_data())
+                .and_then(|_| self.file.seek(SeekFrom::Start(end_before)).map(|_| ()));
+            if rollback.is_err() {
+                self.poisoned = true;
+            }
             return Err(Error::Io(e));
         }
 
