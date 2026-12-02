@@ -743,7 +743,7 @@ mod tests {
         let good = std::fs::metadata(&p).unwrap().len();
         {
             let mut f = OpenOptions::new().append(true).open(&p).unwrap();
-            f.write_all(&[1, 2, 3, 4, 5, 6, 7]).unwrap();
+            f.write_all(&[5, 0, 0, 0, 1, 2, 3]).unwrap();
         }
         let j = Journal::open(&p).unwrap();
         assert_eq!(j.len(), 1);
@@ -820,11 +820,11 @@ mod tests {
         let p = path("unicode-control");
         let mut journal = Journal::open(&p).unwrap();
         assert!(matches!(
-            journal.post("k", "note\\u{0085}", &xfer(1, "cash", "fees")),
+            journal.post("k", "note\u{0085}", &xfer(1, "cash", "fees")),
             Err(Error::BadMemo)
         ));
         assert!(matches!(
-            journal.post("k", "", &xfer(1, "cash\\u{0085}", "fees")),
+            journal.post("k", "", &xfer(1, "cash\u{0085}", "fees")),
             Err(Error::BadAccount)
         ));
         assert_eq!(journal.len(), 0);
