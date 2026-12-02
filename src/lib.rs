@@ -258,7 +258,7 @@ impl Journal {
             return Err(Error::IdempotencyConflict { id });
         }
         let mut next = self.balances.clone();
-        apply(&mut next, postings)?;
+        apply_in_place(&mut next, postings)?;
 
         let payload = encode(key, memo, postings);
         let mut rec = Vec::with_capacity(8 + payload.len());
@@ -337,7 +337,7 @@ fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
         if by_key.contains_key(&key) {
             return Err(Error::Corrupt);
         }
-        apply(&mut balances, &postings).map_err(|_| Error::Corrupt)?;
+        apply_in_place(&mut balances, &postings).map_err(|_| Error::Corrupt)?;
         let id = txns.len() as u64 + 1;
         by_key.insert(key.clone(), id);
         txns.push(Txn {
@@ -356,17 +356,18 @@ fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
     })
 }
 
-fn apply(balances: &mut BTreeMap<String, i128>, postings: &[Posting]) -> Result<(), Error> {
-    let mut next = balances.clone();
+fn apply_in_place(
+    balances: &mut BTreeMap<String, i128>,
+    postings: &[Posting],
+) -> Result<(), Error> {
     for p in postings {
         let delta = match p.side {
             Side::Debit => p.amount as i128,
             Side::Credit => -(p.amount as i128),
         };
-        let entry = next.entry(p.account.clone()).or_insert(0);
+        let entry = balances.entry(p.account.clone()).or_insert(0);
         *entry = entry.checked_add(delta).ok_or(Error::Overflow)?;
     }
-    *balances = next;
     Ok(())
 }
 
