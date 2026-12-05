@@ -361,13 +361,27 @@ fn apply_in_place(
     balances: &mut BTreeMap<String, i128>,
     postings: &[Posting],
 ) -> Result<(), Error> {
-    for p in postings {
-        let delta = match p.side {
-            Side::Debit => p.amount as i128,
-            Side::Credit => -(p.amount as i128),
+    // Aggregate net movement first: a balanced transaction must not depend
+    // on the order of debit/credit postings for the same account.
+    let mut deltas = BTreeMap::<&str, i128>::new();
+    for posting in postings {
+        let delta = match posting.side {
+            Side::Debit => posting.amount as i128,
+            Side::Credit => -(posting.amount as i128),
         };
-        let entry = balances.entry(p.account.clone()).or_insert(0);
+        let entry = deltas.entry(&posting.account).or_insert(0);
         *entry = entry.checked_add(delta).ok_or(Error::Overflow)?;
+    }
+
+    // Validate all results before mutating balances, avoiding partial updates.
+    let mut updates = Vec::with_capacity(deltas.len());
+    for (account, delta) in deltas {
+        let current = balances.get(account).copied().unwrap_or(0);
+        let next = current.checked_add(delta).ok_or(Error::Overflow)?;
+        updates.push((account.to_string(), next));
+    }
+    for (account, balance) in updates {
+        balances.insert(account, balance);
     }
     Ok(())
 }
@@ -570,6 +584,25 @@ mod tests {
                 amount,
             },
         ]
+    }
+
+    #[test]
+    fn same_account_netting_is_order_independent_at_balance_limits() {
+        let mut balances = BTreeMap::from([("cash".to_string(), i128::MAX)]);
+        let postings = [
+            Posting { account: "cash".into(), side: Side::Debit, amount: u64::MAX },
+            Posting { account: "cash".into(), side: Side::Credit, amount: u64::MAX },
+        ];
+        apply_in_place(&mut balances, &postings).unwrap();
+        assert_eq!(balances["cash"], i128::MAX);
+
+        let mut balances = BTreeMap::from([("cash".to_string(), i128::MAX)]);
+        let postings = [
+            Posting { account: "cash".into(), side: Side::Debit, amount: 1 },
+            Posting { account: "fees".into(), side: Side::Credit, amount: 1 },
+        ];
+        assert!(matches!(apply_in_place(&mut balances, &postings), Err(Error::Overflow)));
+        assert_eq!(balances, BTreeMap::from([("cash".to_string(), i128::MAX)]));
     }
 
     #[test]
