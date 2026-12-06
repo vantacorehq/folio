@@ -15,6 +15,7 @@ Amounts are minor units (`u64`). A transaction is written only when debits equal
 - Append errors attempt a durable rollback; if rollback cannot be confirmed, the handle is poisoned and must be reopened before further writes
 - Simple transfer helper
 - Lookup by id and by key
+- Per-account statements with transaction-level net movement and running balances
 - Zero dependencies
 
 ## Quick start
@@ -39,6 +40,11 @@ assert_eq!(j.account_count(), 3);
 
 let txn = j.find_by_key("invoice-19").unwrap();
 assert_eq!(txn.id, 1);
+
+let statement = j.statement("cash")?;
+for entry in statement {
+    println!("{}: delta={} balance={}", entry.key, entry.delta, entry.balance);
+}
 ```
 
 ## API highlights
@@ -49,6 +55,7 @@ assert_eq!(txn.id, 1);
 | `post` | Append balanced transaction with idempotency key |
 | `transfer` | Two-leg convenience transfer |
 | `balance` / `accounts` / `trial` | Query balances |
+| `statement` | Ordered account history with net movement and running balance |
 | `get` / `find_by_key` | Lookup transactions |
 | `sync` | Force durable write |
 
