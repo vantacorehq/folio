@@ -7,7 +7,7 @@
 //! One process writes the file. There is one currency, chosen by the caller,
 //! and it is not stored.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -123,6 +123,7 @@ pub struct Journal {
     txns: Vec<Txn>,
     balances: BTreeMap<String, i128>,
     by_key: BTreeMap<String, u64>,
+    by_account: BTreeMap<String, Vec<usize>>,
     poisoned: bool,
 }
 
@@ -156,6 +157,7 @@ impl Journal {
             txns: parsed.txns,
             balances: parsed.balances,
             by_key: parsed.by_key,
+            by_account: parsed.by_account,
             poisoned: false,
         })
     }
@@ -201,19 +203,18 @@ impl Journal {
     pub fn statement(&self, account: &str) -> Result<Vec<AccountEntry>, Error> {
         let mut balance = 0i128;
         let mut entries = Vec::new();
-        for txn in &self.txns {
+        let Some(indices) = self.by_account.get(account) else {
+            return Ok(entries);
+        };
+        for &index in indices {
+            let txn = self.txns.get(index).ok_or(Error::Corrupt)?;
             let mut delta = 0i128;
-            let mut touched = false;
             for posting in txn.postings.iter().filter(|p| p.account == account) {
-                touched = true;
                 let movement = match posting.side {
                     Side::Debit => posting.amount as i128,
                     Side::Credit => -(posting.amount as i128),
                 };
                 delta = delta.checked_add(movement).ok_or(Error::Overflow)?;
-            }
-            if !touched {
-                continue;
             }
             balance = balance.checked_add(delta).ok_or(Error::Overflow)?;
             entries.push(AccountEntry {
@@ -345,6 +346,17 @@ impl Journal {
         for (account, balance) in updates {
             self.balances.insert(account, balance);
         }
+        let txn_index = self.txns.len() - 1;
+        let touched_accounts = postings
+            .iter()
+            .map(|posting| posting.account.as_str())
+            .collect::<BTreeSet<_>>();
+        for account in touched_accounts {
+            self.by_account
+                .entry(account.to_string())
+                .or_default()
+                .push(txn_index);
+        }
         Ok(id)
     }
 }
@@ -353,6 +365,7 @@ struct Parsed {
     txns: Vec<Txn>,
     balances: BTreeMap<String, i128>,
     by_key: BTreeMap<String, u64>,
+    by_account: BTreeMap<String, Vec<usize>>,
     consumed: u64,
 }
 
@@ -364,6 +377,7 @@ fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
     let mut txns = Vec::new();
     let mut balances = BTreeMap::new();
     let mut by_key = BTreeMap::new();
+    let mut by_account = BTreeMap::<String, Vec<usize>>::new();
     while i < bytes.len() {
         if bytes.len() - i < 4 {
             break;
@@ -391,6 +405,17 @@ fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
         apply_in_place(&mut balances, &postings).map_err(|_| Error::Corrupt)?;
         let id = txns.len() as u64 + 1;
         by_key.insert(key.clone(), id);
+        let txn_index = txns.len();
+        let touched_accounts = postings
+            .iter()
+            .map(|posting| posting.account.as_str())
+            .collect::<BTreeSet<_>>();
+        for account in touched_accounts {
+            by_account
+                .entry(account.to_string())
+                .or_default()
+                .push(txn_index);
+        }
         txns.push(Txn {
             id,
             key,
@@ -403,6 +428,7 @@ fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
         txns,
         balances,
         by_key,
+        by_account,
         consumed: i as u64,
     })
 }
