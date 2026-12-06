@@ -16,6 +16,7 @@ Amounts are minor units (`u64`). A transaction is written only when debits equal
 - Simple transfer helper
 - Lookup by id and by key
 - Per-account statements with transaction-level net movement and running balances
+- Account-to-transaction index: statement reads scale with that account's history, not the entire journal
 - Zero dependencies
 
 ## Quick start
