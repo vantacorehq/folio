@@ -203,14 +203,16 @@ impl Journal {
         let mut entries = Vec::new();
         for txn in &self.txns {
             let mut delta = 0i128;
+            let mut touched = false;
             for posting in txn.postings.iter().filter(|p| p.account == account) {
+                touched = true;
                 let movement = match posting.side {
                     Side::Debit => posting.amount as i128,
                     Side::Credit => -(posting.amount as i128),
                 };
                 delta = delta.checked_add(movement).ok_or(Error::Overflow)?;
             }
-            if delta == 0 {
+            if !touched {
                 continue;
             }
             balance = balance.checked_add(delta).ok_or(Error::Overflow)?;
@@ -870,12 +872,23 @@ mod tests {
         ).unwrap();
         journal.transfer("vendor", "vendor payment", "cash", "expense", 40).unwrap();
         journal.transfer("refund", "refund", "expense", "cash", 10).unwrap();
+        journal.post(
+            "reclass",
+            "cash reclassification",
+            &[
+                Posting { account: "cash".into(), side: Side::Debit, amount: 7 },
+                Posting { account: "cash".into(), side: Side::Credit, amount: 7 },
+                Posting { account: "equity".into(), side: Side::Debit, amount: 3 },
+                Posting { account: "equity".into(), side: Side::Credit, amount: 3 },
+            ],
+        ).unwrap();
 
         let statement = journal.statement("cash").unwrap();
-        assert_eq!(statement.len(), 3);
+        assert_eq!(statement.len(), 4);
         assert_eq!((statement[0].delta, statement[0].balance), (125, 125));
         assert_eq!((statement[1].delta, statement[1].balance), (-40, 85));
         assert_eq!((statement[2].delta, statement[2].balance), (10, 95));
+        assert_eq!((statement[3].delta, statement[3].balance), (0, 95));
         assert_eq!(statement[0].key, "opening");
         assert!(journal.statement("not-posted").unwrap().is_empty());
 
