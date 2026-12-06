@@ -258,8 +258,9 @@ impl Journal {
             }
             return Err(Error::IdempotencyConflict { id });
         }
-        let mut next = self.balances.clone();
-        apply_in_place(&mut next, postings)?;
+        // Validate and stage only the accounts touched by this transaction.
+        // Cloning the full balance index here made every post O(total accounts).
+        let updates = prepare_updates(&self.balances, postings)?;
 
         let payload = encode(key, memo, postings);
         let mut rec = Vec::with_capacity(8 + payload.len());
@@ -294,7 +295,9 @@ impl Journal {
             memo: memo.to_string(),
             postings: postings.to_vec(),
         });
-        self.balances = next;
+        for (account, balance) in updates {
+            self.balances.insert(account, balance);
+        }
         Ok(id)
     }
 }
@@ -357,10 +360,10 @@ fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
     })
 }
 
-fn apply_in_place(
-    balances: &mut BTreeMap<String, i128>,
+fn prepare_updates(
+    balances: &BTreeMap<String, i128>,
     postings: &[Posting],
-) -> Result<(), Error> {
+) -> Result<Vec<(String, i128)>, Error> {
     // Aggregate net movement first: a balanced transaction must not depend
     // on the order of debit/credit postings for the same account.
     let mut deltas = BTreeMap::<&str, i128>::new();
@@ -373,13 +376,23 @@ fn apply_in_place(
         *entry = entry.checked_add(delta).ok_or(Error::Overflow)?;
     }
 
-    // Validate all results before mutating balances, avoiding partial updates.
+    // Validate every touched account before any durable or in-memory mutation.
+    // The returned plan is bounded by the number of distinct postings, not the
+    // total number of accounts already present in the journal.
     let mut updates = Vec::with_capacity(deltas.len());
     for (account, delta) in deltas {
         let current = balances.get(account).copied().unwrap_or(0);
         let next = current.checked_add(delta).ok_or(Error::Overflow)?;
         updates.push((account.to_string(), next));
     }
+    Ok(updates)
+}
+
+fn apply_in_place(
+    balances: &mut BTreeMap<String, i128>,
+    postings: &[Posting],
+) -> Result<(), Error> {
+    let updates = prepare_updates(balances, postings)?;
     for (account, balance) in updates {
         balances.insert(account, balance);
     }
