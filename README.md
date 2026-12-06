@@ -12,6 +12,7 @@ Amounts are minor units (`u64`). A transaction is written only when debits equal
 - Idempotency keys (same key + same body → original id, no write)
 - CRC-32 protected records (ISO-HDLC)
 - Torn-write recovery (trailing partial record is dropped)
+- New journal creation syncs the parent directory on Unix before the first record is accepted
 - Append errors attempt a durable rollback; if rollback cannot be confirmed, the handle is poisoned and must be reopened before further writes
 - Simple transfer helper
 - Lookup by id and by key
