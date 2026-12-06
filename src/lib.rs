@@ -43,6 +43,18 @@ pub struct Txn {
     pub postings: Vec<Posting>,
 }
 
+/// One transaction's net movement for an account, with its resulting balance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountEntry {
+    pub txn_id: u64,
+    pub key: String,
+    pub memo: String,
+    /// Positive for net debit, negative for net credit.
+    pub delta: i128,
+    /// Account balance immediately after this transaction.
+    pub balance: i128,
+}
+
 /// Why `post` or `open` refused.
 #[derive(Debug)]
 pub enum Error {
@@ -178,6 +190,39 @@ impl Journal {
     /// Every account that has been posted, sorted by name, including zeroes.
     pub fn accounts(&self) -> Vec<(String, i128)> {
         self.balances.iter().map(|(k, v)| (k.clone(), *v)).collect()
+    }
+
+    /// Return the account's transaction history in journal order.
+    ///
+    /// Multiple postings to the same account within one transaction are netted
+    /// into a single entry. The running balance is the balance immediately
+    /// after that transaction. An account with no postings returns an empty
+    /// vector.
+    pub fn statement(&self, account: &str) -> Result<Vec<AccountEntry>, Error> {
+        let mut balance = 0i128;
+        let mut entries = Vec::new();
+        for txn in &self.txns {
+            let mut delta = 0i128;
+            for posting in txn.postings.iter().filter(|p| p.account == account) {
+                let movement = match posting.side {
+                    Side::Debit => posting.amount as i128,
+                    Side::Credit => -(posting.amount as i128),
+                };
+                delta = delta.checked_add(movement).ok_or(Error::Overflow)?;
+            }
+            if delta == 0 {
+                continue;
+            }
+            balance = balance.checked_add(delta).ok_or(Error::Overflow)?;
+            entries.push(AccountEntry {
+                txn_id: txn.id,
+                key: txn.key.clone(),
+                memo: txn.memo.clone(),
+                delta,
+                balance,
+            });
+        }
+        Ok(entries)
     }
 
     /// Wrapping sum of balances. A journal this type wrote sums to 0.
@@ -807,6 +852,36 @@ mod tests {
             Ok(_) => panic!("opened a corrupt journal"),
         }
         assert_eq!(std::fs::metadata(&p).unwrap().len(), good);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn statement_nets_same_transaction_postings_and_tracks_running_balance() {
+        let p = path("statement");
+        let mut journal = Journal::open(&p).unwrap();
+        journal.post(
+            "opening",
+            "opening balance",
+            &[
+                Posting { account: "cash".into(), side: Side::Debit, amount: 100 },
+                Posting { account: "cash".into(), side: Side::Debit, amount: 25 },
+                Posting { account: "equity".into(), side: Side::Credit, amount: 125 },
+            ],
+        ).unwrap();
+        journal.transfer("vendor", "vendor payment", "cash", "expense", 40).unwrap();
+        journal.transfer("refund", "refund", "expense", "cash", 10).unwrap();
+
+        let statement = journal.statement("cash").unwrap();
+        assert_eq!(statement.len(), 3);
+        assert_eq!((statement[0].delta, statement[0].balance), (125, 125));
+        assert_eq!((statement[1].delta, statement[1].balance), (-40, 85));
+        assert_eq!((statement[2].delta, statement[2].balance), (10, 95));
+        assert_eq!(statement[0].key, "opening");
+        assert!(journal.statement("not-posted").unwrap().is_empty());
+
+        drop(journal);
+        let reopened = Journal::open(&p).unwrap();
+        assert_eq!(reopened.statement("cash").unwrap(), statement);
         let _ = std::fs::remove_file(&p);
     }
 
