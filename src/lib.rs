@@ -282,7 +282,16 @@ impl Journal {
 
     /// Force the underlying file to durable storage.
     pub fn sync(&mut self) -> Result<(), Error> {
-        self.file.sync_data()?;
+        if self.poisoned {
+            return Err(Error::Poisoned);
+        }
+        if let Err(error) = self.file.sync_data() {
+            // A failed durability barrier leaves the caller unable to know
+            // whether prior writes reached stable storage. Require a reopen
+            // and replay before accepting any further mutation.
+            self.poisoned = true;
+            return Err(Error::Io(error));
+        }
         Ok(())
     }
 
@@ -704,6 +713,16 @@ mod tests {
                 amount,
             },
         ]
+    }
+
+    #[test]
+    fn sync_rejects_a_poisoned_handle() {
+        let p = path("poisoned-sync");
+        let mut journal = Journal::open(&p).unwrap();
+        journal.poisoned = true;
+        assert!(matches!(journal.sync(), Err(Error::Poisoned)));
+        drop(journal);
+        let _ = std::fs::remove_file(&p);
     }
 
     #[test]
