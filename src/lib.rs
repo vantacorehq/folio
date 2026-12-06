@@ -889,6 +889,28 @@ mod tests {
     }
 
     #[test]
+    fn reopen_drops_a_partial_length_header_without_touching_committed_records() {
+        let p = path("partial-header");
+        let mut journal = Journal::open(&p).unwrap();
+        journal.post("committed", "kept", &xfer(17, "cash", "fees")).unwrap();
+        drop(journal);
+
+        let committed_len = std::fs::metadata(&p).unwrap().len();
+        {
+            let mut file = OpenOptions::new().append(true).open(&p).unwrap();
+            file.write_all(&[0x12, 0x34]).unwrap();
+            file.sync_data().unwrap();
+        }
+
+        let reopened = Journal::open(&p).unwrap();
+        assert_eq!(reopened.len(), 1);
+        assert_eq!(reopened.balance("fees"), 17);
+        assert_eq!(std::fs::metadata(&p).unwrap().len(), committed_len);
+        drop(reopened);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
     fn torn_tail_is_dropped_bad_crc_is_not() {
         let p = path("torn");
         let mut j = Journal::open(&p).unwrap();
