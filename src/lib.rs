@@ -138,15 +138,14 @@ impl Journal {
             .create(true)
             .truncate(false)
             .open(path)?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        if bytes.is_empty() {
+        let mut file_len = file.metadata()?.len();
+        if file_len == 0 {
             file.write_all(MAGIC)?;
             file.sync_data()?;
-            bytes.extend_from_slice(MAGIC);
+            file_len = MAGIC.len() as u64;
         }
-        let parsed = parse(&bytes)?;
-        if (parsed.consumed as usize) < bytes.len() {
+        let parsed = parse_file(&mut file, file_len)?;
+        if parsed.consumed < file_len {
             file.set_len(parsed.consumed)?;
             file.sync_data()?;
         }
@@ -369,42 +368,75 @@ struct Parsed {
     consumed: u64,
 }
 
-fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
-    if bytes.len() < 4 || &bytes[..4] != MAGIC {
+fn parse_file(file: &mut File, file_len: u64) -> Result<Parsed, Error> {
+    if file_len < MAGIC.len() as u64 {
         return Err(Error::Corrupt);
     }
-    let mut i = 4usize;
+
+    file.seek(SeekFrom::Start(0))?;
+    let mut magic = [0u8; 4];
+    file.read_exact(&mut magic)?;
+    if &magic != MAGIC {
+        return Err(Error::Corrupt);
+    }
+
+    let mut offset = MAGIC.len() as u64;
     let mut txns = Vec::new();
     let mut balances = BTreeMap::new();
     let mut by_key = BTreeMap::new();
     let mut by_account = BTreeMap::<String, Vec<usize>>::new();
-    while i < bytes.len() {
-        if bytes.len() - i < 4 {
+
+    while offset < file_len {
+        let remaining = file_len - offset;
+        if remaining < 4 {
             break;
         }
-        let len = u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
-        let rest = bytes.len() - i;
-        // A full length header outside the format bounds is corruption, not
-        // a torn tail. Check it before the incomplete-record test so a flipped
-        // length cannot silently truncate every later transaction.
-        if len == 0 || len > MAX_RECORD {
+
+        let mut length_bytes = [0u8; 4];
+        file.read_exact(&mut length_bytes)?;
+        let payload_len = u32::from_le_bytes(length_bytes) as usize;
+
+        // A complete but out-of-range length is corruption, not a torn tail.
+        if payload_len == 0 || payload_len > MAX_RECORD {
             return Err(Error::Corrupt);
         }
-        if len > rest - 4 || rest - 4 - len < 4 {
+
+        let record_len = 4u64
+            .checked_add(payload_len as u64)
+            .and_then(|length| length.checked_add(4))
+            .ok_or(Error::Corrupt)?;
+        if record_len > remaining {
             break;
         }
-        let payload = &bytes[i + 4..i + 4 + len];
-        let crc = u32::from_le_bytes(bytes[i + 4 + len..i + 8 + len].try_into().unwrap());
-        if crc32(payload) != crc {
+
+        let mut payload = Vec::new();
+        payload
+            .try_reserve_exact(payload_len)
+            .map_err(|_| Error::Io(std::io::Error::new(
+                std::io::ErrorKind::OutOfMemory,
+                "unable to allocate journal record",
+            )))?;
+        payload.resize(payload_len, 0);
+        file.read_exact(&mut payload)?;
+
+        let mut checksum = [0u8; 4];
+        file.read_exact(&mut checksum)?;
+        if crc32(&payload) != u32::from_le_bytes(checksum) {
             return Err(Error::Corrupt);
         }
-        let (key, memo, postings) = decode(payload)?;
+
+        let (key, memo, postings) = decode(&payload)?;
         if by_key.contains_key(&key) {
             return Err(Error::Corrupt);
         }
         apply_in_place(&mut balances, &postings).map_err(|_| Error::Corrupt)?;
-        let id = txns.len() as u64 + 1;
+
+        let id = u64::try_from(txns.len())
+            .ok()
+            .and_then(|count| count.checked_add(1))
+            .ok_or(Error::Corrupt)?;
         by_key.insert(key.clone(), id);
+
         let txn_index = txns.len();
         let touched_accounts = postings
             .iter()
@@ -416,20 +448,22 @@ fn parse(bytes: &[u8]) -> Result<Parsed, Error> {
                 .or_default()
                 .push(txn_index);
         }
+
         txns.push(Txn {
             id,
             key,
             memo,
             postings,
         });
-        i += 4 + len + 4;
+        offset = offset.checked_add(record_len).ok_or(Error::Corrupt)?;
     }
+
     Ok(Parsed {
         txns,
         balances,
         by_key,
         by_account,
-        consumed: i as u64,
+        consumed: offset,
     })
 }
 
