@@ -133,6 +133,27 @@ fn sync_parent_directory(_path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn create_new_file(path: &Path) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn create_new_file(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(path)
+}
+
 /// Append-only journal at `path`.
 pub struct Journal {
     path: PathBuf,
@@ -149,12 +170,7 @@ impl Journal {
     /// A checksum mismatch is [`Error::Corrupt`] and the file is left as it is.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
-        let (mut file, created) = match OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(path)
-        {
+        let (mut file, created) = match create_new_file(path) {
             Ok(file) => (file, true),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 let file = OpenOptions::new().read(true).write(true).open(path)?;
@@ -742,6 +758,19 @@ mod tests {
                 amount,
             },
         ]
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn newly_created_journal_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let p = path("private-permissions");
+        let journal = Journal::open(&p).unwrap();
+        let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        drop(journal);
+        let _ = std::fs::remove_file(&p);
     }
 
     #[test]
