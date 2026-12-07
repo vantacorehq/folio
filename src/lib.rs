@@ -362,6 +362,10 @@ impl Journal {
         // Validate and stage only the accounts touched by this transaction.
         // Cloning the full balance index here made every post O(total accounts).
         let updates = prepare_updates(&self.balances, postings)?;
+        // Validate the next durable transaction ID before appending anything.
+        // A post-write overflow would leave a committed record that this handle
+        // could not represent in its in-memory indexes.
+        let id = next_txn_id(self.txns.len())?;
 
         let payload = encode(key, memo, postings);
         let mut rec = Vec::with_capacity(8 + payload.len());
@@ -388,7 +392,6 @@ impl Journal {
             return Err(Error::Io(e));
         }
 
-        let id = self.txns.len() as u64 + 1;
         self.by_key.insert(key.to_string(), id);
         self.txns.push(Txn {
             id,
@@ -412,6 +415,13 @@ impl Journal {
         }
         Ok(id)
     }
+}
+
+fn next_txn_id(current_len: usize) -> Result<u64, Error> {
+    u64::try_from(current_len)
+        .ok()
+        .and_then(|count| count.checked_add(1))
+        .ok_or(Error::Overflow)
 }
 
 struct Parsed {
@@ -485,10 +495,7 @@ fn parse_file(file: &mut File, file_len: u64) -> Result<Parsed, Error> {
         }
         apply_in_place(&mut balances, &postings).map_err(|_| Error::Corrupt)?;
 
-        let id = u64::try_from(txns.len())
-            .ok()
-            .and_then(|count| count.checked_add(1))
-            .ok_or(Error::Corrupt)?;
+        let id = next_txn_id(txns.len()).map_err(|_| Error::Corrupt)?;
         by_key.insert(key.clone(), id);
 
         let txn_index = txns.len();
