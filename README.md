@@ -1,88 +1,81 @@
-![folio](banner.svg)
+<p align="center">
+  <img src="banner.svg" alt="Folio — append-only double-entry journal" width="100%">
+</p>
 
-# folio
+# Folio
 
-Append-only **double-entry journal** in pure Rust.
+**An append-only double-entry journal in pure Rust.**
 
-Amounts are minor units (`u64`). A transaction is written only when debits equal credits. Balances are debits minus credits (`i128`). The sum of every account in a journal this crate wrote is always 0.
-
-## Features
-
-- Strict double-entry: unbalanced transactions are rejected before any write
-- Idempotency keys (same key + same body → original id, no write)
-- CRC-32 protected records (ISO-HDLC)
-- Torn-write recovery (trailing partial record is dropped)
-- New journal creation syncs the parent directory on Unix before the first record is accepted
-- Append errors attempt a durable rollback; if rollback cannot be confirmed, the handle is poisoned and must be reopened before further writes
-- Simple transfer helper
-- Lookup by id and by key
-- Per-account statements with transaction-level net movement and running balances
-- Account-to-transaction index: statement reads scale with that account's history, not the entire journal
-- Zero dependencies
+Folio records balanced postings in exact minor units, protects records with CRC-32, and rebuilds account state from a durable journal. It is dependency-free and designed around deterministic accounting semantics rather than floating-point amounts.
 
 ## Quick start
 
 ```rust
 use folio::{Journal, Posting, Side};
 
-let mut j = Journal::open("books.fol")?;
+let mut journal = Journal::open("books.fol")?;
 
-// Full control
-j.post("invoice-19", "rent", &[
+journal.post("invoice-19", "rent", &[
     Posting { account: "rent".into(), side: Side::Debit, amount: 1500 },
     Posting { account: "cash".into(), side: Side::Credit, amount: 1500 },
 ])?;
 
-// Or the convenience transfer helper
-j.transfer("pay-vendor", "materials", "cash", "expense", 420)?;
+journal.transfer("pay-vendor", "materials", "cash", "expense", 420)?;
 
-assert_eq!(j.balance("cash"), -1920);
-assert_eq!(j.trial(), 0);
-assert_eq!(j.account_count(), 3);
+assert_eq!(journal.balance("cash"), -1920);
+assert_eq!(journal.trial(), 0);
+assert_eq!(journal.account_count(), 3);
 
-let txn = j.find_by_key("invoice-19").unwrap();
-assert_eq!(txn.id, 1);
-
-let statement = j.statement("cash")?;
-for entry in statement {
-    println!("{}: delta={} balance={}", entry.key, entry.delta, entry.balance);
-}
+let transaction = journal.find_by_key("invoice-19").unwrap();
+assert_eq!(transaction.id, 1);
+# Ok::<(), std::io::Error>(())
 ```
 
-## API highlights
+## Journal guarantees
 
-| Method | Purpose |
-|--------|---------|
-| `open` | Open or create journal |
-| `post` | Append balanced transaction with idempotency key |
-| `transfer` | Two-leg convenience transfer |
-| `balance` / `accounts` / `trial` | Query balances |
-| `statement` | Ordered account history with net movement and running balance |
-| `get` / `find_by_key` | Lookup transactions |
-| `sync` | Force durable write |
+- **Balanced writes:** a transaction is rejected before any write unless total debits equal total credits.
+- **Exact amounts:** postings use integer minor units (`u64`); balances use `i128`.
+- **Idempotency:** the same key and same body returns the original transaction id without appending a duplicate.
+- **Record integrity:** CRC-32 (ISO-HDLC) protects encoded records.
+- **Torn-write recovery:** an incomplete trailing record is discarded during recovery.
+- **Durable creation:** on Unix, creation syncs the parent directory before accepting the first record.
+- **Failure containment:** append errors attempt durable rollback. If rollback cannot be confirmed, the handle is poisoned and must be reopened before further writes.
+- **Indexed statements:** account-to-transaction indexing makes statement reads proportional to that account's history rather than the entire journal.
+
+## Query model
+
+The public API includes:
+
+- `post` and `transfer` for journal writes.
+- `balance`, `accounts`, and `trial` for accounting totals.
+- `statement` for ordered account history, transaction net movement, and running balances.
+- `get` and `find_by_key` for transaction lookup.
+- `sync` for an explicit durability barrier.
 
 ## Format limits
 
-- Idempotency key: 1–128 bytes of printable, non-control UTF-8
-- Memo: 0–512 bytes; Unicode control characters are rejected
-- Account name: 1–128 bytes of printable, non-control UTF-8
-- Postings per transaction: 1–1024
-- Encoded record payload: at most 1 MiB
+| Field | Constraint |
+|---|---|
+| Idempotency key | 1–128 bytes of printable, non-control UTF-8 |
+| Memo | 0–512 bytes; Unicode control characters rejected |
+| Account name | 1–128 bytes of printable, non-control UTF-8 |
+| Postings per transaction | 1–1024 |
+| Encoded record payload | Maximum 1 MiB |
 
-## Rules
+## Operating contract
 
-- One process writes the file. There is no lock.
-- Check `is_poisoned()` after an I/O failure. A poisoned handle rejects further writes with `Error::Poisoned`; reopen the journal to replay and repair the durable file.
-- Currency is not stored (caller decides the unit).
-- To reverse something, post the opposite transaction under a new key.
+- One process writes a journal file; cross-process locking is not provided.
+- Currency is not encoded. The caller defines the unit and must not mix currencies in one journal.
 - Zero amounts and unbalanced postings are rejected.
+- Reversals are represented by a new transaction containing the opposite postings.
+- After an I/O error, inspect `is_poisoned()`. A poisoned handle rejects writes with `Error::Poisoned`; reopen the journal to replay and repair the durable file.
 
-## Build
+## Verification
 
-```sh
+```bash
 cargo test
 ```
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
