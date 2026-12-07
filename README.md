@@ -38,7 +38,7 @@ assert_eq!(transaction.id, 1);
 - **Idempotency:** the same key and same body returns the original transaction id without appending a duplicate.
 - **Record integrity:** CRC-32 (ISO-HDLC) protects encoded records.
 - **Torn-write recovery:** an incomplete trailing record is discarded during recovery.
-- **Durable creation:** on Unix, creation syncs the parent directory before accepting the first record.
+- **Private durable creation:** new Unix journals use owner-only `0600` permissions and sync the parent directory before accepting the first record.
 - **Failure containment:** append errors attempt durable rollback. If rollback cannot be confirmed, the handle is poisoned and must be reopened before further writes.
 - **Indexed statements:** account-to-transaction indexing makes statement reads proportional to that account's history rather than the entire journal.
 
