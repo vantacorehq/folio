@@ -752,6 +752,18 @@ mod tests {
         p
     }
 
+    #[test]
+    fn transaction_ids_are_checked_before_the_append_boundary() {
+        assert_eq!(next_txn_id(0), Ok(1));
+        assert_eq!(next_txn_id(41), Ok(42));
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn transaction_id_overflow_is_reported() {
+        assert!(matches!(next_txn_id(usize::MAX), Err(Error::Overflow)));
+    }
+
     fn xfer(amount: u64, from: &str, to: &str) -> Vec<Posting> {
         vec![
             Posting {
