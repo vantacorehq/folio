@@ -284,7 +284,9 @@ impl Journal {
         if id == 0 {
             return None;
         }
-        usize::try_from(id - 1).ok().and_then(|index| self.txns.get(index))
+        usize::try_from(id - 1)
+            .ok()
+            .and_then(|index| self.txns.get(index))
     }
 
     /// Look up a transaction by idempotency key.
@@ -474,12 +476,12 @@ fn parse_file(file: &mut File, file_len: u64) -> Result<Parsed, Error> {
         }
 
         let mut payload = Vec::new();
-        payload
-            .try_reserve_exact(payload_len)
-            .map_err(|_| Error::Io(std::io::Error::new(
+        payload.try_reserve_exact(payload_len).map_err(|_| {
+            Error::Io(std::io::Error::new(
                 std::io::ErrorKind::OutOfMemory,
                 "unable to allocate journal record",
-            )))?;
+            ))
+        })?;
         payload.resize(payload_len, 0);
         file.read_exact(&mut payload)?;
 
@@ -761,10 +763,7 @@ mod tests {
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn transaction_id_overflow_is_reported() {
-        assert!(matches!(
-            next_txn_id(usize::MAX),
-            Err(Error::Overflow)
-        ));
+        assert!(matches!(next_txn_id(usize::MAX), Err(Error::Overflow)));
     }
 
     fn xfer(amount: u64, from: &str, to: &str) -> Vec<Posting> {
@@ -809,18 +808,37 @@ mod tests {
     fn same_account_netting_is_order_independent_at_balance_limits() {
         let mut balances = BTreeMap::from([("cash".to_string(), i128::MAX)]);
         let postings = [
-            Posting { account: "cash".into(), side: Side::Debit, amount: u64::MAX },
-            Posting { account: "cash".into(), side: Side::Credit, amount: u64::MAX },
+            Posting {
+                account: "cash".into(),
+                side: Side::Debit,
+                amount: u64::MAX,
+            },
+            Posting {
+                account: "cash".into(),
+                side: Side::Credit,
+                amount: u64::MAX,
+            },
         ];
         apply_in_place(&mut balances, &postings).unwrap();
         assert_eq!(balances["cash"], i128::MAX);
 
         let mut balances = BTreeMap::from([("cash".to_string(), i128::MAX)]);
         let postings = [
-            Posting { account: "cash".into(), side: Side::Debit, amount: 1 },
-            Posting { account: "fees".into(), side: Side::Credit, amount: 1 },
+            Posting {
+                account: "cash".into(),
+                side: Side::Debit,
+                amount: 1,
+            },
+            Posting {
+                account: "fees".into(),
+                side: Side::Credit,
+                amount: 1,
+            },
         ];
-        assert!(matches!(apply_in_place(&mut balances, &postings), Err(Error::Overflow)));
+        assert!(matches!(
+            apply_in_place(&mut balances, &postings),
+            Err(Error::Overflow)
+        ));
         assert_eq!(balances, BTreeMap::from([("cash".to_string(), i128::MAX)]));
     }
 
@@ -991,7 +1009,9 @@ mod tests {
     fn reopen_drops_a_partial_length_header_without_touching_committed_records() {
         let p = path("partial-header");
         let mut journal = Journal::open(&p).unwrap();
-        journal.post("committed", "kept", &xfer(17, "cash", "fees")).unwrap();
+        journal
+            .post("committed", "kept", &xfer(17, "cash", "fees"))
+            .unwrap();
         drop(journal);
 
         let committed_len = std::fs::metadata(&p).unwrap().len();
@@ -1042,27 +1062,63 @@ mod tests {
     fn statement_nets_same_transaction_postings_and_tracks_running_balance() {
         let p = path("statement");
         let mut journal = Journal::open(&p).unwrap();
-        journal.post(
-            "opening",
-            "opening balance",
-            &[
-                Posting { account: "cash".into(), side: Side::Debit, amount: 100 },
-                Posting { account: "cash".into(), side: Side::Debit, amount: 25 },
-                Posting { account: "equity".into(), side: Side::Credit, amount: 125 },
-            ],
-        ).unwrap();
-        journal.transfer("vendor", "vendor payment", "cash", "expense", 40).unwrap();
-        journal.transfer("refund", "refund", "expense", "cash", 10).unwrap();
-        journal.post(
-            "reclass",
-            "cash reclassification",
-            &[
-                Posting { account: "cash".into(), side: Side::Debit, amount: 7 },
-                Posting { account: "cash".into(), side: Side::Credit, amount: 7 },
-                Posting { account: "equity".into(), side: Side::Debit, amount: 3 },
-                Posting { account: "equity".into(), side: Side::Credit, amount: 3 },
-            ],
-        ).unwrap();
+        journal
+            .post(
+                "opening",
+                "opening balance",
+                &[
+                    Posting {
+                        account: "cash".into(),
+                        side: Side::Debit,
+                        amount: 100,
+                    },
+                    Posting {
+                        account: "cash".into(),
+                        side: Side::Debit,
+                        amount: 25,
+                    },
+                    Posting {
+                        account: "equity".into(),
+                        side: Side::Credit,
+                        amount: 125,
+                    },
+                ],
+            )
+            .unwrap();
+        journal
+            .transfer("vendor", "vendor payment", "cash", "expense", 40)
+            .unwrap();
+        journal
+            .transfer("refund", "refund", "expense", "cash", 10)
+            .unwrap();
+        journal
+            .post(
+                "reclass",
+                "cash reclassification",
+                &[
+                    Posting {
+                        account: "cash".into(),
+                        side: Side::Debit,
+                        amount: 7,
+                    },
+                    Posting {
+                        account: "cash".into(),
+                        side: Side::Credit,
+                        amount: 7,
+                    },
+                    Posting {
+                        account: "equity".into(),
+                        side: Side::Debit,
+                        amount: 3,
+                    },
+                    Posting {
+                        account: "equity".into(),
+                        side: Side::Credit,
+                        amount: 3,
+                    },
+                ],
+            )
+            .unwrap();
 
         let statement = journal.statement("cash").unwrap();
         assert_eq!(statement.len(), 4);
@@ -1122,7 +1178,8 @@ mod tests {
         drop(journal);
 
         let mut file = OpenOptions::new().append(true).open(&p).unwrap();
-        file.write_all(&((MAX_RECORD as u32) + 1).to_le_bytes()).unwrap();
+        file.write_all(&((MAX_RECORD as u32) + 1).to_le_bytes())
+            .unwrap();
         file.sync_all().unwrap();
         let damaged_len = std::fs::metadata(&p).unwrap().len();
 
@@ -1159,4 +1216,3 @@ mod tests {
         let _ = std::fs::remove_file(&p);
     }
 }
-
