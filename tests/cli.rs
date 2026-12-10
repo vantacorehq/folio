@@ -87,6 +87,25 @@ fn cli_initializes_posts_idempotently_and_reads_account_history() {
 }
 
 #[test]
+fn cli_sync_forces_a_durability_barrier() {
+    let path = journal_path();
+    assert!(run(&path, &["init"]).status.success());
+    let transfer = run(
+        &path,
+        &["transfer", "sync-key", "sync-test", "cash", "income", "50"],
+    );
+    assert!(transfer.status.success());
+    let synced = run(&path, &["sync"]);
+    assert!(
+        synced.status.success(),
+        "{}",
+        String::from_utf8_lossy(&synced.stderr)
+    );
+    assert!(String::from_utf8_lossy(&synced.stdout).contains("synced transactions=1"));
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
 fn cli_rejects_zero_amount_and_unknown_command() {
     let path = journal_path();
     let initialized = run(&path, &["init"]);
