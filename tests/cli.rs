@@ -57,7 +57,7 @@ fn cli_rejects_zero_amount_and_unknown_command() {
 
     let zero = run(&path, &["transfer", "zero", "memo", "a", "b", "0"]);
     assert!(!zero.status.success());
-    assert!(String::from_utf8_lossy(&zero.stderr).contains("zero amount"));
+    assert!(String::from_utf8_lossy(&zero.stderr).contains("amount is zero"));
 
     let unknown = run(&path, &["drop-database"]);
     assert_eq!(unknown.status.code(), Some(2));
