@@ -24,7 +24,11 @@ fn run() -> Result<(), (u8, String)> {
         .and_then(|value| value.into_string().ok())
         .ok_or_else(|| (2, usage()))?;
     let rest = args
-        .map(|value| value.into_string().map_err(|_| (2, "arguments must be valid UTF-8".into())))
+        .map(|value| {
+            value
+                .into_string()
+                .map_err(|_| (2, "arguments must be valid UTF-8".into()))
+        })
         .collect::<Result<Vec<_>, _>>()?;
 
     match command.as_str() {
