@@ -30,7 +30,7 @@ fn run() -> Result<(), (u8, String)> {
 
     if !matches!(
         command.as_str(),
-        "init" | "verify" | "accounts" | "balance" | "statement" | "transfer"
+        "init" | "verify" | "sync" | "accounts" | "balance" | "statement" | "transfer"
     ) {
         return Err((2, usage()));
     }
@@ -53,6 +53,11 @@ fn run() -> Result<(), (u8, String)> {
                 journal.len(),
                 journal.account_count()
             );
+        }
+        "sync" if rest.is_empty() => {
+            let mut journal = Journal::open(&path).map_err(fail)?;
+            journal.sync().map_err(fail)?;
+            println!("synced transactions={}", journal.len());
         }
         "accounts" if rest.is_empty() => {
             let journal = Journal::open(&path).map_err(fail)?;
@@ -94,5 +99,5 @@ fn fail(error: impl std::fmt::Display) -> (u8, String) {
 }
 
 fn usage() -> String {
-    "usage: folio <journal> <init|verify|accounts|balance ACCOUNT|statement ACCOUNT|transfer KEY MEMO FROM TO MINOR_UNITS>".into()
+    "usage: folio <journal> <init|verify|sync|accounts|balance ACCOUNT|statement ACCOUNT|transfer KEY MEMO FROM TO MINOR_UNITS>".into()
 }
