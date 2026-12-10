@@ -26,6 +26,21 @@ fn main() -> Result<(), std::io::Error> {
 }
 ```
 
+## Command-line interface
+
+Folio includes a CLI for creating and inspecting a journal without writing an integration first. Amounts remain integer minor units; the CLI does not infer currency or decimal precision.
+
+```bash
+cargo run --release -- books.fol init
+cargo run --release -- books.fol transfer invoice-19 rent cash expense 1500
+cargo run --release -- books.fol accounts
+cargo run --release -- books.fol balance cash
+cargo run --release -- books.fol statement cash
+cargo run --release -- books.fol verify
+```
+
+Transfers are idempotent by key. Repeating the same key and transaction body returns the original transaction ID; reusing that key with different details is rejected. `verify` replays the journal and reports transaction count, account count, and trial balance.
+
 ## Journal guarantees
 
 - A transaction is rejected before writing unless total debits equal total credits.
@@ -68,7 +83,7 @@ The public API includes:
 ## Verification
 
 ```bash
-cargo test
+cargo test --all-targets
 ```
 
 ## License
