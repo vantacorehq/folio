@@ -24,14 +24,46 @@ fn run(path: &PathBuf, args: &[&str]) -> Output {
 fn cli_initializes_posts_idempotently_and_reads_account_history() {
     let path = journal_path();
     let result = run(&path, &["init"]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 
-    let first = run(&path, &["transfer", "invoice-42", "settlement", "cash", "revenue", "1250"]);
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let first = run(
+        &path,
+        &[
+            "transfer",
+            "invoice-42",
+            "settlement",
+            "cash",
+            "revenue",
+            "1250",
+        ],
+    );
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
     assert!(String::from_utf8_lossy(&first.stdout).contains("transaction=1"));
 
-    let retry = run(&path, &["transfer", "invoice-42", "settlement", "cash", "revenue", "1250"]);
-    assert!(retry.status.success(), "{}", String::from_utf8_lossy(&retry.stderr));
+    let retry = run(
+        &path,
+        &[
+            "transfer",
+            "invoice-42",
+            "settlement",
+            "cash",
+            "revenue",
+            "1250",
+        ],
+    );
+    assert!(
+        retry.status.success(),
+        "{}",
+        String::from_utf8_lossy(&retry.stderr)
+    );
     assert!(String::from_utf8_lossy(&retry.stdout).contains("transaction=1"));
 
     let cash = run(&path, &["balance", "cash"]);
