@@ -31,7 +31,7 @@ fn run() -> Result<(), (u8, String)> {
         "init" if rest.is_empty() => {
             let journal = Journal::open(&path).map_err(fail)?;
             println!(
-                "created {} ({} transactions)",
+                "ready {} ({} transactions)",
                 path.display(),
                 journal.len()
             );
