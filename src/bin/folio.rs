@@ -28,6 +28,16 @@ fn run() -> Result<(), (u8, String)> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    if !matches!(
+        command.as_str(),
+        "init" | "verify" | "accounts" | "balance" | "statement" | "transfer"
+    ) {
+        return Err((2, usage()));
+    }
+    if !matches!(command.as_str(), "init" | "transfer") && !path.is_file() {
+        return Err((1, format!("journal does not exist: {}", path.display())));
+    }
+
     match command.as_str() {
         "init" if rest.is_empty() => {
             let journal = Journal::open(&path).map_err(fail)?;
