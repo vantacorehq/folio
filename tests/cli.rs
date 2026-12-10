@@ -43,8 +43,13 @@ fn cli_initializes_posts_idempotently_and_reads_account_history() {
     assert!(statement.contains("1250"));
 
     let verified = run(&path, &["verify"]);
-    assert!(verified.status.success(), "{}", String::from_utf8_lossy(&verified.stderr));
-    assert!(String::from_utf8_lossy(&verified.stdout).contains("valid transactions=1 accounts=2 trial=0"));
+    assert!(
+        verified.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verified.stderr)
+    );
+    assert!(String::from_utf8_lossy(&verified.stdout)
+        .contains("valid transactions=1 accounts=2 trial=0"));
 
     let _ = std::fs::remove_file(path);
 }
