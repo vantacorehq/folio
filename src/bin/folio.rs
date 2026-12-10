@@ -30,7 +30,11 @@ fn run() -> Result<(), (u8, String)> {
     match command.as_str() {
         "init" if rest.is_empty() => {
             let journal = Journal::open(&path).map_err(fail)?;
-            println!("created {} ({} transactions)", path.display(), journal.len());
+            println!(
+                "created {} ({} transactions)",
+                path.display(),
+                journal.len()
+            );
         }
         "verify" if rest.is_empty() => {
             let journal = Journal::open(&path).map_err(fail)?;
