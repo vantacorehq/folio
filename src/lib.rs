@@ -161,7 +161,7 @@ pub struct Journal {
     txns: Vec<Txn>,
     balances: BTreeMap<String, i128>,
     by_key: BTreeMap<String, u64>,
-    by_account: BTreeMap<String, Vec<usize>>,
+    by_account: BTreeMap<String, Vec<(usize, i128)>>,
     poisoned: bool,
 }
 
@@ -250,16 +250,8 @@ impl Journal {
         let Some(indices) = self.by_account.get(account) else {
             return Ok(entries);
         };
-        for &index in indices {
+        for &(index, delta) in indices {
             let txn = self.txns.get(index).ok_or(Error::Corrupt)?;
-            let mut delta = 0i128;
-            for posting in txn.postings.iter().filter(|p| p.account == account) {
-                let movement = match posting.side {
-                    Side::Debit => posting.amount as i128,
-                    Side::Credit => -(posting.amount as i128),
-                };
-                delta = delta.checked_add(movement).ok_or(Error::Overflow)?;
-            }
             balance = balance.checked_add(delta).ok_or(Error::Overflow)?;
             entries.push(AccountEntry {
                 txn_id: txn.id,
@@ -405,15 +397,11 @@ impl Journal {
             self.balances.insert(account, balance);
         }
         let txn_index = self.txns.len() - 1;
-        let touched_accounts = postings
-            .iter()
-            .map(|posting| posting.account.as_str())
-            .collect::<BTreeSet<_>>();
-        for account in touched_accounts {
+        for (account, delta) in account_deltas(postings)? {
             self.by_account
-                .entry(account.to_string())
+                .entry(account)
                 .or_default()
-                .push(txn_index);
+                .push((txn_index, delta));
         }
         Ok(id)
     }
@@ -430,7 +418,7 @@ struct Parsed {
     txns: Vec<Txn>,
     balances: BTreeMap<String, i128>,
     by_key: BTreeMap<String, u64>,
-    by_account: BTreeMap<String, Vec<usize>>,
+    by_account: BTreeMap<String, Vec<(usize, i128)>>,
     consumed: u64,
 }
 
@@ -450,7 +438,7 @@ fn parse_file(file: &mut File, file_len: u64) -> Result<Parsed, Error> {
     let mut txns = Vec::new();
     let mut balances = BTreeMap::new();
     let mut by_key = BTreeMap::new();
-    let mut by_account = BTreeMap::<String, Vec<usize>>::new();
+    let mut by_account = BTreeMap::<String, Vec<(usize, i128)>>::new();
 
     while offset < file_len {
         let remaining = file_len - offset;
@@ -501,15 +489,11 @@ fn parse_file(file: &mut File, file_len: u64) -> Result<Parsed, Error> {
         by_key.insert(key.clone(), id);
 
         let txn_index = txns.len();
-        let touched_accounts = postings
-            .iter()
-            .map(|posting| posting.account.as_str())
-            .collect::<BTreeSet<_>>();
-        for account in touched_accounts {
+        for (account, delta) in account_deltas(&postings).map_err(|_| Error::Corrupt)? {
             by_account
-                .entry(account.to_string())
+                .entry(account)
                 .or_default()
-                .push(txn_index);
+                .push((txn_index, delta));
         }
 
         txns.push(Txn {
@@ -530,30 +514,31 @@ fn parse_file(file: &mut File, file_len: u64) -> Result<Parsed, Error> {
     })
 }
 
+fn account_deltas(postings: &[Posting]) -> Result<BTreeMap<String, i128>, Error> {
+    // Aggregate once so statements and balance updates share identical netting.
+    let mut deltas = BTreeMap::<String, i128>::new();
+    for posting in postings {
+        let movement = match posting.side {
+            Side::Debit => posting.amount as i128,
+            Side::Credit => -(posting.amount as i128),
+        };
+        let entry = deltas.entry(posting.account.clone()).or_insert(0);
+        *entry = entry.checked_add(movement).ok_or(Error::Overflow)?;
+    }
+    Ok(deltas)
+}
+
 fn prepare_updates(
     balances: &BTreeMap<String, i128>,
     postings: &[Posting],
 ) -> Result<Vec<(String, i128)>, Error> {
-    // Aggregate net movement first: a balanced transaction must not depend
-    // on the order of debit/credit postings for the same account.
-    let mut deltas = BTreeMap::<&str, i128>::new();
-    for posting in postings {
-        let delta = match posting.side {
-            Side::Debit => posting.amount as i128,
-            Side::Credit => -(posting.amount as i128),
-        };
-        let entry = deltas.entry(&posting.account).or_insert(0);
-        *entry = entry.checked_add(delta).ok_or(Error::Overflow)?;
-    }
-
     // Validate every touched account before any durable or in-memory mutation.
-    // The returned plan is bounded by the number of distinct postings, not the
-    // total number of accounts already present in the journal.
+    let deltas = account_deltas(postings)?;
     let mut updates = Vec::with_capacity(deltas.len());
     for (account, delta) in deltas {
-        let current = balances.get(account).copied().unwrap_or(0);
+        let current = balances.get(&account).copied().unwrap_or(0);
         let next = current.checked_add(delta).ok_or(Error::Overflow)?;
-        updates.push((account.to_string(), next));
+        updates.push((account, next));
     }
     Ok(updates)
 }
