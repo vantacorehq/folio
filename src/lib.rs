@@ -7,7 +7,7 @@
 //! One process writes the file. There is one currency, chosen by the caller,
 //! and it is not stored.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
