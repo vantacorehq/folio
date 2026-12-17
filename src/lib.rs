@@ -1015,6 +1015,18 @@ mod tests {
     }
 
     #[test]
+    fn oversized_record_length_is_rejected_without_truncating_the_journal() {
+        let p = path("oversized-record");
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(&((MAX_RECORD as u32) + 1).to_le_bytes());
+        std::fs::write(&p, &bytes).unwrap();
+
+        assert!(matches!(Journal::open(&p), Err(Error::Corrupt)));
+        assert_eq!(std::fs::read(&p).unwrap(), bytes);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
     fn torn_tail_is_dropped_bad_crc_is_not() {
         let p = path("torn");
         let mut j = Journal::open(&p).unwrap();
