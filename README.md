@@ -1,5 +1,9 @@
 # Folio
 
+
+<p align="center">
+  <img src="docs/architecture.svg" alt="Double-entry ledger" width="100%">
+</p>
 An append-only double-entry journal in pure Rust.
 
 Folio records balanced postings in exact integer minor units, protects encoded records with CRC-32, and rebuilds account state from a durable journal. It has no runtime dependencies.
