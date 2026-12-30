@@ -34,3 +34,13 @@ jobs:
         run: cargo test --release --all-targets
       - name: Test documentation examples
         run: cargo test --doc
+      - name: Run journal throughput and latency benchmark
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo bench --bench journal | tee folio-benchmark.txt
+      - name: Upload journal benchmark measurements
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-journal-benchmarks
+          path: folio-benchmark.txt
+          retention-days: 30
