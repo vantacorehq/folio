@@ -1046,11 +1046,7 @@ mod tests {
         let mut bytes = std::fs::read(&p).unwrap();
         bytes[8] ^= 0xff;
         std::fs::write(&p, &bytes).unwrap();
-        match Journal::open(&p) {
-            Err(Error::Corrupt) => {}
-            Err(e) => panic!("{e}"),
-            Ok(_) => panic!("opened a corrupt journal"),
-        }
+        assert!(matches!(Journal::open(&p), Err(Error::Corrupt)));
         assert_eq!(std::fs::metadata(&p).unwrap().len(), good);
         let _ = std::fs::remove_file(&p);
     }
