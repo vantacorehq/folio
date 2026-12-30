@@ -88,6 +88,7 @@ The public API includes:
 
 ```bash
 cargo test --all-targets
+cargo bench --bench journal
 ```
 
 ## License
