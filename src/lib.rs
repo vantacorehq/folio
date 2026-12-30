@@ -1201,11 +1201,7 @@ mod tests {
     fn bad_magic() {
         let p = path("magic");
         std::fs::write(&p, b"nope").unwrap();
-        match Journal::open(&p) {
-            Err(Error::Corrupt) => {}
-            Err(e) => panic!("{e}"),
-            Ok(_) => panic!("opened a corrupt journal"),
-        }
+        assert!(matches!(Journal::open(&p), Err(Error::Corrupt)));
         let _ = std::fs::remove_file(&p);
     }
 }
