@@ -10,3 +10,7 @@ keywords = ["accounting", "double-entry", "ledger", "journal", "finance"]
 categories = ["accounting", "database-implementations"]
 
 [dependencies]
+
+[[bench]]
+name = "journal"
+harness = false
