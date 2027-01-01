@@ -1,6 +1,10 @@
 # Folio
 
-
+<p align="left">
+  [![CI](https://github.com/vantacorehq/folio/actions/workflows/ci.yml/badge.svg)](https://github.com/vantacorehq/folio/actions/workflows/ci.yml)
+  ![Rust 2021](https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=white)
+  ![License: MIT](https://img.shields.io/badge/License-MIT-8A7BDA)
+</p>
 <p align="center">
   <img src="docs/architecture.svg" alt="Double-entry ledger" width="100%">
 </p>
