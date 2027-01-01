@@ -1,0 +1,7 @@
+# Mirror these values into the GitHub repository Topics setting.
+topics:
+  - double-entry-ledger
+  - accounting
+  - financial-infrastructure
+  - journal
+  - rust
